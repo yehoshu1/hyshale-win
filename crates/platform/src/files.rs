@@ -168,6 +168,50 @@ pub fn quick(query: &str, max: usize) -> Vec<Hit> {
     std::fs::File::open(list_file()).map(|f| pick(BufReader::with_capacity(64 << 10, f), query, max)).unwrap_or_default()
 }
 
+/// Filters by the words typed: every word in the file name, without Everything's own syntax characters.
+fn search_words(query: &str) -> Vec<String> {
+    query.split_whitespace().filter_map(|w| {
+        let w = w.replace(['"', '*', '(', ')', ':'], "");
+        (!w.is_empty()).then_some(w)
+    }).collect()
+}
+
+/// Ranks the paths Everything returned for `words`, dropping system/junk paths the same way `find` does.
+fn rank_everything(paths: Vec<PathBuf>, words: &[String], max: usize) -> Vec<Hit> {
+    let lower_words: Vec<String> = words.iter().map(|w| w.to_lowercase()).collect();
+    if lower_words.is_empty() { return vec![]; }
+    let joined = lower_words.join(" ");
+    let rules = winrust_common::search::excludes();
+    let mut found: Vec<((u8, usize, String), Hit)> = vec![];
+    for path in paths {
+        let Some(p) = path.to_str() else { continue };
+        let name = p.rsplit('\\').next().unwrap_or(p);
+        let lower = name.to_lowercase();
+        if !lower_words.iter().all(|w| lower.contains(w)) { continue; }
+        if junk(name) || p.contains(r"\target\") || OF_NO_USE.iter().any(|part| p.contains(part)) || p.to_lowercase().contains(r"\$recycle.bin\") {
+            continue;
+        }
+        if winrust_common::search::hidden(&rules, p) { continue; }
+        let folder = std::fs::metadata(p).map(|m| m.is_dir()).unwrap_or(false);
+        let key = (rank(&lower, &joined, &lower_words), lower.len(), lower);
+        found.push((key, Hit { name: name.into(), path: p.into(), folder }));
+    }
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    found.into_iter().map(|f| f.1).take(max).collect()
+}
+
+/// Searches all drives the Everything index knows, when the option is on and Everything is reachable.
+/// None = no Everything SDK or live Everything (the caller falls back to the Windows index).
+pub fn everything(query: &str, max: usize) -> Option<Vec<Hit>> {
+    let words = search_words(query);
+    if words.is_empty() { return None; }
+    let ask = words.join(" ");
+    let cap = (max.max(64) * 4).min(512) as u32;
+    let results = winrust_common::everything::search(&ask, cap)?;
+    let paths = results.items.into_iter().map(|(p, _)| p).collect();
+    Some(rank_everything(paths, &words, max))
+}
+
 /// The same everywhere else, for those who let Windows index more than their own folders. A disk it does not index has
 /// nothing to say, and says so at once.
 pub fn elsewhere(query: &str, max: usize) -> Vec<Hit> {
@@ -235,6 +279,28 @@ mod tests {
         assert_eq!(names(dir.clone())[1..], ["Sub folder", "Green Meadow - promo.mp4"]);
         assert!(names(dir.join("nothing here")).is_empty());
         std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn everything_words_are_cleaned_and_ranked() {
+        assert_eq!(search_words(r#" "my report" *.pdf "#), ["my", "report", ".pdf"]);
+        let paths: Vec<PathBuf> = ["my report.txt", "report.pdf", "report-old.tmp", "other.txt"].iter().map(|f| PathBuf::from(r"C:\TestData").join(f)).collect();
+        let got = rank_everything(paths, &["report".into()], 8);
+        assert_eq!(got.iter().map(|h| h.name.as_str()).collect::<Vec<_>>(), ["report.pdf", "my report.txt"]);
+        assert!(got.iter().all(|h| !h.folder));
+    }
+    #[test]
+    #[ignore = "requires live Everything index"]
+    fn live_everything_finds_a_new_file() {
+        let name = format!("smooth-everything-live-{}.txt", std::process::id());
+        let file = std::env::temp_dir().join(&name);
+        std::fs::write(&file, b"x").unwrap();
+        let mut found = false;
+        for _ in 0..30 {
+            if everything(&name, 8).is_some_and(|hits| hits.iter().any(|h| h.name == name)) { found = true; break; }
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        let _ = std::fs::remove_file(&file);
+        assert!(found);
     }
     #[test]
     fn the_name_itself_comes_first() {

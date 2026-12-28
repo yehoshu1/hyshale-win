@@ -76,6 +76,7 @@ pub fn be(part: &'static str) {
         }
     }
     if part == FILES {
+        rust_explorer::set_everything_search(Config::load(&util::data_dir().join("config.toml")).search.everything);
         rust_explorer::run();
     } else {
         rtaskmgr_win32::run();

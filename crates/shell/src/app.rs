@@ -668,7 +668,7 @@ impl App {
             Tick::Files => {
                 let q = self.st.draft(Field::Search).trim().to_string();
                 if self.st.cfg.search.files && q.chars().count() >= 2 {
-                    jobs::files(&self.link, q);
+                    jobs::files(&self.link, q, self.st.cfg.search.everything);
                 }
             }
             Tick::Towns => {
@@ -1826,7 +1826,7 @@ impl App {
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
             What::Start => {
-                if self.st.cfg.search.files {
+                if self.st.cfg.search.files && !self.st.cfg.search.everything {
                     smooth_platform::files::warm();
                 }
                 self.st.drafts.insert(Field::Search, TextBox::default());
@@ -1842,7 +1842,7 @@ impl App {
                 }
             }
             What::Find => {
-                if self.st.cfg.search.files {
+                if self.st.cfg.search.files && !self.st.cfg.search.everything {
                     smooth_platform::files::warm();
                 }
                 self.st.drafts.insert(Field::Search, TextBox::default());

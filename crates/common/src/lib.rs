@@ -28,6 +28,7 @@ pub mod deskicons;
 pub mod dwrite;
 pub mod eco;
 pub mod edits;
+pub mod everything;
 pub mod fg;
 pub mod files;
 pub mod icons;

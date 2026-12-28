@@ -25,6 +25,8 @@ use std::{cell::RefCell, env, fs, os::windows::fs::MetadataExt, path::{Path, Pat
 use winrust_common::{t, tf, THIS_PC, is_this_pc_address};
 use windows_sys::Win32::{Foundation::*, Graphics::Gdi::{ClientToScreen, GetStockObject, InvalidateRect, ScreenToClient}, System::LibraryLoader::GetModuleHandleW, UI::{Controls::*, HiDpi::GetDpiForWindow, Input::KeyboardAndMouse::{GetCapture, GetFocus, GetKeyState, IsWindowEnabled, ReleaseCapture, SetCapture, SetFocus}, Shell::*, WindowsAndMessaging::*}};
 mod everything;
+/// Turns Everything-backed file search on or off (the shell sets this from its config).
+pub fn set_everything_search(on: bool) { everything::set_enabled(on); }
 mod handlers;
 use handlers::*;
 mod zipx; // our own ZIP engine (deflate, inflate, container)

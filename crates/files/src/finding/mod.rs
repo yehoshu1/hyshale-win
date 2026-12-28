@@ -130,6 +130,14 @@ fn start_local_search(h: HWND, root: PathBuf, q: String, where_: String) {
         let send = |step: SearchStep| { let _ = wm::SEARCH.post(hw, step); };
         const MOST: usize = 2000;
         let gone = || !wm::LISTING.is_live(era);
+        if crate::everything::enabled() {
+            if let Some((rows, cut)) = indexed::everything_folder(&root, &q, MOST) {
+                if wm::LISTING.is_live(era) {
+                    send(SearchStep { era, q: q.clone(), where_: where_.clone(), rows, done: true, cut, flipped: false });
+                }
+                return;
+            }
+        }
         let found = |rows| send(SearchStep { era, q: q.clone(), where_: where_.clone(), rows, done: false, cut: false, flipped: false });
         let (given, end) = indexed::search_folder(&root, &q, MOST, gone, found);
         let new = |mut rows: Vec<Row>| {

@@ -241,6 +241,8 @@ pub struct WeatherCfg {
 pub struct SearchCfg {
     pub engine: Engine,
     pub files: bool,
+    /// Use the Everything index for file search when Everything is running.
+    pub everything: bool,
     pub recent: bool,
     /// Every app below the pins in Start; without it the search still finds them.
     pub all_apps: bool,
@@ -347,7 +349,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true }
+        Self { engine: Engine::Google, files: true, everything: false, recent: true, all_apps: true }
     }
 }
 impl Default for Alerts {
@@ -445,6 +447,12 @@ impl Config {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn everything_search_is_off_by_default_and_remembers_the_choice() {
+        assert!(!Config::default().search.everything);
+        let c = Config::parse("[search]\neverything = true");
+        assert!(c.search.everything);
+    }
     #[test]
     fn middle_click_keeps_the_old_default_and_remembers_the_choice() {
         let mut c = Config::parse("[bar]\nmagnify = false");

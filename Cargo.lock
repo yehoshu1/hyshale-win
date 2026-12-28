@@ -520,6 +520,7 @@ dependencies = [
  "windows",
  "windows-collections",
  "windows-core",
+ "winrust-common",
 ]
 
 [[package]]

@@ -9,6 +9,7 @@ license.workspace = true
 
 [dependencies]
 smooth-core.workspace = true
+winrust-common = { path = "../common" }
 windows.workspace = true
 windows-core.workspace = true
 windows-collections.workspace = true
