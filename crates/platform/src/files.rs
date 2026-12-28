@@ -292,7 +292,9 @@ mod tests {
     #[ignore = "requires live Everything index"]
     fn live_everything_finds_a_new_file() {
         let name = format!("smooth-everything-live-{}.txt", std::process::id());
-        let file = std::env::temp_dir().join(&name);
+        // Not under AppData or a folder named `target`: Start search leaves those out, as the old index did.
+        let dir = std::env::var_os("PUBLIC").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
+        let file = dir.join(&name);
         std::fs::write(&file, b"x").unwrap();
         let mut found = false;
         for _ in 0..30 {
