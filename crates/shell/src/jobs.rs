@@ -314,7 +314,7 @@ pub fn wallpapers(link: &Link) {
 }
 
 static QUERY: AtomicU64 = AtomicU64::new(0);
-pub fn files(link: &Link, query: String) {
+pub fn files(link: &Link, query: String, use_everything: bool) {
     let link = link.clone();
     let turn = QUERY.fetch_add(1, SeqCst) + 1;
     thread("files", move || {
@@ -327,6 +327,14 @@ pub fn files(link: &Link, query: String) {
                 link.send(Msg::Files(query, hits));
             }
             return;
+        }
+        if use_everything {
+            if let Some(hits) = os::files::everything(&query, MAX) {
+                if current() {
+                    link.send(Msg::Files(query, hits));
+                }
+                return;
+            }
         }
         // What is in memory first, then what only the index of Windows knows.
         let mut hits = os::files::quick(&query, MAX);

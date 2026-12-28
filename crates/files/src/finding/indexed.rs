@@ -10,8 +10,85 @@ use winrust_common::search;
 /// Hits on whole drives. `more`: what to say about those that were left out.
 pub(super) struct Hits { pub(super) rows: Vec<Row>, pub(super) more: String }
 
+/// Everything search: the user's words with quotes removed, or None for an empty query.
+fn terms(q: &str) -> Option<String> {
+    let terms: Vec<String> = q.split_whitespace().map(|w| w.replace('"', "")).filter(|w| !w.is_empty()).collect();
+    (!terms.is_empty()).then(|| terms.join(" "))
+}
+
+/// The Everything query for files below `dir`: a trailing-backslash folder path and every word.
+fn folder_query(dir: &Path, q: &str) -> Option<String> {
+    let terms = terms(q)?;
+    drive_of(dir)?;
+    let shown = dir.to_str()?.replace('/', "\\");
+    if shown.starts_with(r"\\?\") || shown.starts_with(r"\\.\") { return None; }
+    let base = shown.trim_end_matches('\\');
+    if base.is_empty() { return None; }
+    let path = format!("{base}\\");
+    let path = if path.contains(' ') { format!("\"{path}\"") } else { path };
+    Some(format!("{path} {terms}"))
+}
+
+/// The Everything query for one drive or all drives.
+fn drives_query(drives: &[char], q: &str) -> Option<String> {
+    let terms = terms(q)?;
+    if drives.len() == 1 { Some(format!("{}: {terms}", drives[0])) } else { Some(terms) }
+}
+
+/// Whether `path` is inside `dir` (case-insensitive, whole path components).
+fn under(dir: &str, path: &str) -> bool {
+    let d = dir.trim_end_matches(['\\', '/']).to_lowercase();
+    let p = path.to_lowercase();
+    if d.is_empty() { return false; }
+    p.len() > d.len() && p.starts_with(&d) && (d.ends_with(':') || p.as_bytes().get(d.len()) == Some(&b'\\'))
+}
+
+fn on_drive(d: char, path: &str) -> bool {
+    drive_of(Path::new(path)).is_some_and(|x| x == d.to_ascii_uppercase())
+}
+
+/// Builds rows from Everything results, dropping stale, excluded and non-matching names.
+fn rows_from_everything(results: crate::everything::Results, q: &str, max: usize, keep: impl Fn(&str) -> bool) -> (Vec<Row>, bool) {
+    let total = results.total;
+    let rules = search::excludes();
+    let mut matches = matcher(q);
+    let mut rows = Vec::new();
+    for (path, _) in results.items {
+        let Some(p) = path.to_str() else { continue };
+        if in_recycle_bin(p) || search::hidden(&rules, p) || !keep(p) { continue; }
+        let name = p.rsplit('\\').next().unwrap_or(p);
+        if !matches(name) { continue; }
+        if let Some(r) = hit(p) { rows.push(r); }
+    }
+    rows.sort_by_cached_key(|r| (r.name.matches('\\').count(), r.name.to_lowercase()));
+    let cut = rows.len() >= max || total > max as u32;
+    (rows, cut)
+}
+
+/// Finds names below a folder through Everything. None = no Everything SDK or live index.
+pub(super) fn everything_folder(dir: &Path, q: &str, max: usize) -> Option<(Vec<Row>, bool)> {
+    let query = folder_query(dir, q)?;
+    let results = crate::everything::query(&query, max as u32, false, 1)?;
+    let shown = dir.to_str()?.replace('/', "\\");
+    Some(rows_from_everything(results, q, max, |p| under(&shown, p)))
+}
+
+/// Finds names on a drive or all drives through Everything. None = no Everything SDK or live index.
+pub(super) fn everything_drives(drives: &[char], q: &str, max: usize) -> Option<Hits> {
+    let query = drives_query(drives, q)?;
+    let results = crate::everything::query(&query, max as u32, false, 1)?;
+    let single = (drives.len() == 1).then(|| drives[0].to_ascii_uppercase());
+    let (rows, _) = rows_from_everything(results, q, max, |p| single.is_none_or(|d| on_drive(d, p)));
+    Some(Hits { rows, more: String::new() })
+}
+
 /// Asks the services of `drives`; None = there is none.
 pub(super) fn query_pipes(drives: &[char], q: &str) -> Option<Hits> {
+    if crate::everything::enabled() {
+        if let Some(hits) = everything_drives(drives, q, 2000) {
+            return Some(hits);
+        }
+    }
     let mut hits = Hits { rows: vec![], more: String::new() };
     let mut indexed = false;
     // Ask the service to drop the Recycle Bin itself (one exclusion line after the query, common/src/search.rs `request`),
@@ -110,6 +187,24 @@ fn hit(path: &str) -> Option<Row> {
     r.dir = m.file_attributes() & 0x10 != 0; // FILE_ATTRIBUTE_DIRECTORY
     if r.dir { r.size = SIZE_UNKNOWN; }
     Some(r)
+}
+
+#[cfg(test)]
+#[test]
+fn everything_queries_scope_by_folder_and_drive() {
+    assert_eq!(folder_query(Path::new(r"C:\Users\Me"), "my report").as_deref(), Some(r"C:\Users\Me\ my report"));
+    assert_eq!(folder_query(Path::new(r"C:\Users\My Files"), "report").as_deref(), Some(r#""C:\Users\My Files\" report"#));
+    assert_eq!(folder_query(Path::new(r"C:\"), "report").as_deref(), Some(r"C:\ report"));
+    assert_eq!(folder_query(Path::new(r"\\nas\share"), "report"), None);
+    assert_eq!(folder_query(Path::new(r"\\?\C:\Users\Me"), "report"), None);
+    assert_eq!(folder_query(Path::new(r"C:\Users\Me"), "   "), None);
+    assert_eq!(drives_query(&['D'], "report").as_deref(), Some("D: report"));
+    assert_eq!(drives_query(&['A', 'B'], "report").as_deref(), Some("report"));
+    assert!(under(r"C:\foo", r"C:\foo\bar.txt"));
+    assert!(under(r"C:\", r"C:\foo.txt"));
+    assert!(!under(r"C:\foo", r"C:\foobar\x.txt"));
+    assert!(!under(r"C:\foo", r"C:\foo"));
+    assert!(!under(r"C:\foo", r"D:\foo\x.txt"));
 }
 
 #[cfg(test)]
